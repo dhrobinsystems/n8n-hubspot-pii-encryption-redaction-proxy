@@ -1,0 +1,16 @@
+{
+  "email": "zzz_TEST_client.intake@example.invalid",
+  "firstname": "zzz_TEST_Jordan",
+  "lastname": "zzz_TEST_Mercer",
+  "phone": "+1-555-019-2834",
+  "company": "zzz_TEST_Mercer Logistics LLC",
+  "ssn": "000-45-6789",
+  "ein_tax_id": "98-7654321",
+  "date_of_birth": "1984-11-03",
+  "health_intake_notes": "Synthetic PHI test record: applicant reports cervical spine mobility limitation following 2025 motor vehicle incident.",
+  "legal_matter_summary": "Synthetic legal test record: seeking representation for commercial freight contract dispute and workplace injury claim.",
+  "custom_non_pii": {
+    "intake_channel": "web_portal_v2",
+    "consent_version": "privacy-policy-2026-v3"
+  }
+}

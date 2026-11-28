@@ -1,0 +1,27 @@
+{
+  "inputs": [
+    {
+      "idProperty": "email",
+      "id": "zzz_test_client.intake@example.invalid",
+      "properties": {
+        "email": "zzz_test_client.intake@example.invalid",
+        "firstname": "zzz_TEST_Jordan",
+        "lastname": "zzz_TEST_Mercer",
+        "phone": "+1-555-019-2834",
+        "company": "zzz_TEST_Mercer Logistics LLC",
+        "pii_redaction_status": "MASKED_AND_ENCRYPTED",
+        "pii_policy_version": "v1-2026-01",
+        "pii_last_intercepted_at": "2026-11-28T17:14:00.000Z",
+        "pii_masked_ssn": "***-**-6789",
+        "pii_token_ssn": "4f9c2e8a1b7d3065e8a9c1f4b2d7093e6a5c8f1d2b4e7a9c0f3e6d8b1a4c7e90",
+        "pii_masked_ein_tax_id": "**-***4321",
+        "pii_token_ein_tax_id": "9a1e5c7b3d8f2046c1e9a3b5d7f02468ace13579bdf0246813579abcdef01234",
+        "pii_masked_date_of_birth": "1984-**-**",
+        "pii_masked_health_intake_notes": "[REDACTED_PHI_HEALTH | len=122 | key=v1-2026-01]",
+        "pii_masked_legal_matter_summary": "[REDACTED_LEGAL_PRIVILEGED | len=126 | key=v1-2026-01]",
+        "intake_channel": "web_portal_v2",
+        "consent_version": "privacy-policy-2026-v3"
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "sandbox_mode": false,
+  "key_version": "v1-2026-01",
+  "hubspot_sync": {
+    "status": "LIVE_UPSERT_SUCCESS",
+    "crm_mutation_executed": true,
+    "upserted_properties_count": 15,
+    "cleartext_verified_absent": true
+  },
+  "audit_status": "AUDIT_APPENDED_IMMUTABLE",
+  "audit_integrity_sha256": "e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8",
+  "masked_preview": [
+    {
+      "field": "ssn",
+      "masked": "***-**-6789",
+      "classification": "RESTRICTED_GOV_ID"
+    },
+    {
+      "field": "ein_tax_id",
+      "masked": "**-***4321",
+      "classification": "RESTRICTED_TAX_ID"
+    },
+    {
+      "field": "date_of_birth",
+      "masked": "1984-**-**",
+      "classification": "CONFIDENTIAL_PII"
+    },
+    {
+      "field": "health_intake_notes",
+      "masked": "[REDACTED_PHI_HEALTH | len=122 | key=v1-2026-01]",
+      "classification": "RESTRICTED_PHI"
+    },
+    {
+      "field": "legal_matter_summary",
+      "masked": "[REDACTED_LEGAL_PRIVILEGED | len=126 | key=v1-2026-01]",
+      "classification": "RESTRICTED_LEGAL"
+    }
+  ]
+}

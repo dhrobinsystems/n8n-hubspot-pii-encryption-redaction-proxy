@@ -1,0 +1,54 @@
+{
+  "event_type": "PII_FIELD_INTERCEPT_AND_REDACT",
+  "timestamp_utc": "2026-11-28T17:14:00.000Z",
+  "sandbox_mode": false,
+  "key_version": "v1-2026-01",
+  "source_system": "legal_health_intake_portal",
+  "actor_role": "anonymous_intake_client",
+  "ip_hash": "8f4e2c1a9b7d6e5f",
+  "subject_email_sha256": "c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5c",
+  "fields_processed_count": 5,
+  "redaction_manifest": [
+    {
+      "field": "ssn",
+      "classification": "RESTRICTED_GOV_ID",
+      "action": "AES_256_GCM_ENCRYPT_AND_MASK",
+      "masked_preview": "***-**-6789",
+      "token_generated": true,
+      "ciphertext_sha256": "1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff"
+    },
+    {
+      "field": "ein_tax_id",
+      "classification": "RESTRICTED_TAX_ID",
+      "action": "AES_256_GCM_ENCRYPT_AND_MASK",
+      "masked_preview": "**-***4321",
+      "token_generated": true,
+      "ciphertext_sha256": "222233334444555566667777888899990000aaaabbbbccccddddeeeeffff1111"
+    },
+    {
+      "field": "date_of_birth",
+      "classification": "CONFIDENTIAL_PII",
+      "action": "AES_256_GCM_ENCRYPT_AND_MASK",
+      "masked_preview": "1984-**-**",
+      "token_generated": false,
+      "ciphertext_sha256": "33334444555566667777888899990000aaaabbbbccccddddeeeeffff11112222"
+    },
+    {
+      "field": "health_intake_notes",
+      "classification": "RESTRICTED_PHI",
+      "action": "AES_256_GCM_ENCRYPT_AND_MASK",
+      "masked_preview": "[REDACTED_PHI_HEALTH | len=122 | key=v1-2026-01]",
+      "token_generated": false,
+      "ciphertext_sha256": "4444555566667777888899990000aaaabbbbccccddddeeeeffff111122223333"
+    },
+    {
+      "field": "legal_matter_summary",
+      "classification": "RESTRICTED_LEGAL",
+      "action": "AES_256_GCM_ENCRYPT_AND_MASK",
+      "masked_preview": "[REDACTED_LEGAL_PRIVILEGED | len=126 | key=v1-2026-01]",
+      "token_generated": false,
+      "ciphertext_sha256": "555566667777888899990000aaaabbbbccccddddeeeeffff1111222233334444"
+    }
+  ],
+  "integrity_sha256": "e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8"
+}
