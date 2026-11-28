@@ -1,0 +1,32 @@
+# Environment & Secret Files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# n8n Local Data & Test Artifacts
+.n8n/
+*.sqlite
+*.sqlite-journal
+test-outputs/
+audit-dumps/
+tmp/
+
+# Node.js / Tooling
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

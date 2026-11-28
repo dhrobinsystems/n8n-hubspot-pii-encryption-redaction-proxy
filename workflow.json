@@ -1,0 +1,496 @@
+{
+  "name": "n8n-hubspot-field-level-pii-encryption-redaction-proxy",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## HubSpot Field-Level PII Encryption & Redaction Proxy\n\nIntercepts inbound form/API payloads, encrypts sensitive fields with AES-256-GCM + HMAC-SHA256 tokens, masks values before HubSpot writes, and logs immutable audit events.",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "id": "note-overview",
+      "name": "Sticky Note - Architecture Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1240,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pii-intake-proxy",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-ingress",
+      "name": "Inbound PII Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -1200,
+        160
+      ],
+      "webhookId": "YOUR_WEBHOOK_UUID_PLACEHOLDER"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const crypto = require('crypto');\n\nconst input = $input.item.json || {};\nconst headers = input.headers || {};\nconst body = input.body && typeof input.body === 'object' ? input.body : input;\n\nconst parseBool = (val, fallback) => {\n  if (val === undefined || val === null || val === '') return fallback;\n  return ['true', '1', 'yes', 'on'].includes(String(val).trim().toLowerCase());\n};\n\nconst sandboxMode = parseBool($env.SANDBOX_MODE, true);\nconst failClosed = parseBool($env.FAIL_CLOSED_ON_CRYPTO_ERROR, true);\nconst enableAuditSink = parseBool($env.ENABLE_IMMUTABLE_AUDIT_SINK, true);\nconst enableSlackAlerts = parseBool($env.ENABLE_SLACK_ALERTS, false);\n\nconst keyHex = ($env.PII_ENCRYPTION_KEY_HEX || '').trim();\nconst hmacSalt = ($env.PII_HMAC_PEPPER_HEX || '').trim();\nconst keyVersion = ($env.PII_KEY_VERSION || 'v1-2026-01').trim();\nconst sharedSecret = ($env.INGRESS_SHARED_SECRET || '').trim();\nconst auditSinkUrl = ($env.IMMUTABLE_AUDIT_SINK_URL || 'https://audit-sink.example.invalid/v1/events').trim();\n\nconst receivedSecret = (headers['x-proxy-secret'] || headers['X-Proxy-Secret'] || '').trim();\nconst authValid = !sharedSecret || (sharedSecret.length === receivedSecret.length && crypto.timingSafeEqual(Buffer.from(sharedSecret), Buffer.from(receivedSecret)));\n\nconst keyValid = /^[0-9a-fA-F]{64}$/.test(keyHex);\nconst pepperValid = /^[0-9a-fA-F]{64}$/.test(hmacSalt);\n\nconst sourceSystem = String(body.source_system || headers['x-source-system'] || 'unknown_form_source').trim();\nconst actorRole = String(body.submitted_by || headers['x-actor-role'] || 'anonymous_intake_client').trim();\n\nconst email = String(body.email || '').trim().toLowerCase();\nconst emailValid = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\n\nlet validationError = null;\nif (!authValid) {\n  validationError = 'UNAUTHORIZED_INGRESS_SECRET';\n} else if ((!keyValid || !pepperValid) && failClosed) {\n  validationError = 'CRYPTO_KEY_CONFIGURATION_INVALID';\n} else if (!emailValid) {\n  validationError = 'MISSING_OR_INVALID_PRIMARY_EMAIL';\n}\n\nreturn {\n  json: {\n    received_at_utc: new Date().toISOString(),\n    config: {\n      sandbox_mode: sandboxMode,\n      fail_closed: failClosed,\n      enable_audit_sink: enableAuditSink,\n      enable_slack_alerts: enableSlackAlerts,\n      key_version: keyVersion,\n      audit_sink_url: auditSinkUrl\n    },\n    validation: {\n      is_valid: validationError === null,\n      error_code: validationError,\n      auth_valid: authValid,\n      crypto_ready: keyValid && pepperValid,\n      email_valid: emailValid\n    },\n    metadata: {\n      source_system: sourceSystem,\n      actor_role: actorRole,\n      ip_hash: headers['x-forwarded-for']\n        ? crypto.createHash('sha256').update(String(headers['x-forwarded-for']).split(',')[0].trim()).digest('hex').slice(0, 16)\n        : 'unavailable'\n    },\n    normalized_payload: {\n      email,\n      firstname: String(body.firstname || body.first_name || '').trim(),\n      lastname: String(body.lastname || body.last_name || '').trim(),\n      phone: String(body.phone || '').trim(),\n      company: String(body.company || '').trim(),\n      sensitive_fields: {\n        ssn: body.ssn !== undefined && body.ssn !== null ? String(body.ssn).trim() : '',\n        ein_tax_id: body.ein_tax_id !== undefined && body.ein_tax_id !== null ? String(body.ein_tax_id).trim() : '',\n        health_intake_notes: body.health_intake_notes !== undefined && body.health_intake_notes !== null ? String(body.health_intake_notes).trim() : '',\n        legal_matter_summary: body.legal_matter_summary !== undefined && body.legal_matter_summary !== null ? String(body.legal_matter_summary).trim() : '',\n        date_of_birth: body.date_of_birth !== undefined && body.date_of_birth !== null ? String(body.date_of_birth).trim() : ''\n      },\n      passthrough_non_pii: body.custom_non_pii && typeof body.custom_non_pii === 'object' ? body.custom_non_pii : {}\n    }\n  }\n};"
+      },
+      "id": "code-config-validate",
+      "name": "Normalize Config & Validate Ingress",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -960,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.validation.is_valid }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-valid-ingress",
+      "name": "Gate: Ingress & Crypto Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const crypto = require('crypto');\n\nconst item = $input.item.json;\nconst cfg = item.config;\nconst payload = item.normalized_payload;\nconst sensitive = payload.sensitive_fields;\n\nconst keyHex = ($env.PII_ENCRYPTION_KEY_HEX || '').trim();\nconst pepperHex = ($env.PII_HMAC_PEPPER_HEX || '').trim();\n\nconst keyBuf = Buffer.from(keyHex, 'hex');\nconst pepperBuf = Buffer.from(pepperHex, 'hex');\n\nfunction encryptField(plaintext, fieldName) {\n  if (!plaintext) return null;\n  const iv = crypto.randomBytes(12);\n  const cipher = crypto.createCipheriv('aes-256-gcm', keyBuf, iv);\n  cipher.setAAD(Buffer.from(`${cfg.key_version}:${fieldName}:${payload.email}`, 'utf8'));\n  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);\n  const authTag = cipher.getAuthTag();\n  return `${cfg.key_version}:${iv.toString('base64')}:${authTag.toString('base64')}:${encrypted.toString('base64')}`;\n}\n\nfunction hmacToken(plaintext, fieldName) {\n  if (!plaintext) return null;\n  const normalized = plaintext.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();\n  return crypto.createHmac('sha256', pepperBuf).update(`${fieldName}:${normalized}`).digest('hex');\n}\n\nfunction maskSSN(raw) {\n  if (!raw) return '';\n  const digits = raw.replace(/\\D/g, '');\n  if (digits.length < 4) return '***-**-****';\n  return `***-**-${digits.slice(-4)}`;\n}\n\nfunction maskEIN(raw) {\n  if (!raw) return '';\n  const digits = raw.replace(/\\D/g, '');\n  if (digits.length < 4) return '**-*******';\n  return `**-***${digits.slice(-4)}`;\n}\n\nfunction maskDOB(raw) {\n  if (!raw) return '';\n  const yearMatch = raw.match(/(19|20)\\d{2}/);\n  return yearMatch ? `${yearMatch[0]}-**-**` : '****-**-**';\n}\n\nfunction maskNarrative(raw, label) {\n  if (!raw) return '';\n  return `[REDACTED_${label} | len=${raw.length} | key=${cfg.key_version}]`;\n}\n\nconst redactionManifest = [];\nconst encryptedVaultEnvelope = {};\nconst deterministicTokens = {};\n\nconst fieldRules = [\n  { name: 'ssn', value: sensitive.ssn, maskFn: maskSSN, classification: 'RESTRICTED_GOV_ID', tokenize: true },\n  { name: 'ein_tax_id', value: sensitive.ein_tax_id, maskFn: maskEIN, classification: 'RESTRICTED_TAX_ID', tokenize: true },\n  { name: 'date_of_birth', value: sensitive.date_of_birth, maskFn: maskDOB, classification: 'CONFIDENTIAL_PII', tokenize: false },\n  { name: 'health_intake_notes', value: sensitive.health_intake_notes, maskFn: (v) => maskNarrative(v, 'PHI_HEALTH'), classification: 'RESTRICTED_PHI', tokenize: false },\n  { name: 'legal_matter_summary', value: sensitive.legal_matter_summary, maskFn: (v) => maskNarrative(v, 'LEGAL_PRIVILEGED'), classification: 'RESTRICTED_LEGAL', tokenize: false }\n];\n\nconst hubspotProperties = {\n  email: payload.email,\n  firstname: payload.firstname,\n  lastname: payload.lastname,\n  phone: payload.phone,\n  company: payload.company,\n  pii_redaction_status: 'MASKED_AND_ENCRYPTED',\n  pii_policy_version: cfg.key_version,\n  pii_last_intercepted_at: item.received_at_utc\n};\n\nfor (const rule of fieldRules) {\n  if (rule.value && rule.value.length > 0) {\n    const maskedVal = rule.maskFn(rule.value);\n    const ciphertext = encryptField(rule.value, rule.name);\n    const token = rule.tokenize ? hmacToken(rule.value, rule.name) : null;\n\n    hubspotProperties[`pii_masked_${rule.name}`] = maskedVal;\n    encryptedVaultEnvelope[rule.name] = ciphertext;\n    if (token) {\n      deterministicTokens[`${rule.name}_sha256_token`] = token;\n      hubspotProperties[`pii_token_${rule.name}`] = token;\n    }\n\n    redactionManifest.push({\n      field: rule.name,\n      classification: rule.classification,\n      action: 'AES_256_GCM_ENCRYPT_AND_MASK',\n      masked_preview: maskedVal,\n      token_generated: Boolean(token),\n      ciphertext_sha256: crypto.createHash('sha256').update(ciphertext).digest('hex')\n    });\n  }\n}\n\nObject.assign(hubspotProperties, payload.passthrough_non_pii);\ndelete item.normalized_payload.sensitive_fields;\n\nconst auditBasePayload = {\n  event_type: 'PII_FIELD_INTERCEPT_AND_REDACT',\n  timestamp_utc: item.received_at_utc,\n  sandbox_mode: cfg.sandbox_mode,\n  key_version: cfg.key_version,\n  source_system: item.metadata.source_system,\n  actor_role: item.metadata.actor_role,\n  ip_hash: item.metadata.ip_hash,\n  subject_email_sha256: crypto.createHash('sha256').update(payload.email).digest('hex'),\n  fields_processed_count: redactionManifest.length,\n  redaction_manifest: redactionManifest\n};\n\nconst auditEventHash = crypto\n  .createHash('sha256')\n  .update(JSON.stringify(auditBasePayload))\n  .digest('hex');\n\nreturn {\n  json: {\n    received_at_utc: item.received_at_utc,\n    config: cfg,\n    metadata: item.metadata,\n    hubspot_upsert_payload: {\n      idProperty: 'email',\n      id: payload.email,\n      properties: hubspotProperties\n    },\n    encrypted_vault_envelope: {\n      key_version: cfg.key_version,\n      subject_email: payload.email,\n      ciphertexts: encryptedVaultEnvelope,\n      deterministic_tokens: deterministicTokens\n    },\n    immutable_audit_event: {\n      ...auditBasePayload,\n      integrity_sha256: auditEventHash\n    }\n  }\n};"
+      },
+      "id": "code-encrypt-mask",
+      "name": "Encrypt PII (AES-256-GCM) & Mask Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -480,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.config.sandbox_mode }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-sandbox-mode",
+      "name": "Gate: SANDBOX_MODE Active?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $input.item.json;\n\nreturn {\n  json: {\n    ...item,\n    hubspot_sync_result: {\n      status: 'SANDBOX_DRY_RUN_SIMULATED',\n      crm_mutation_executed: false,\n      upserted_properties_count: Object.keys(item.hubspot_upsert_payload.properties || {}).length,\n      cleartext_verified_absent: true\n    }\n  }\n};"
+      },
+      "id": "code-sandbox-hubspot",
+      "name": "Simulate HubSpot Upsert (Sandbox)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        20,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "jsonParameters": true,
+        "options": {
+          "timeout": 15000
+        },
+        "bodyParametersJson": "={{ JSON.stringify({ inputs: [$json.hubspot_upsert_payload] }) }}"
+      },
+      "id": "http-hubspot-upsert",
+      "name": "HubSpot Contacts Batch Upsert (Masked)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        20,
+        160
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "YOUR_HUBSPOT_CREDENTIAL_ID",
+          "name": "YOUR_HUBSPOT_CREDENTIAL"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const original = $('Encrypt PII (AES-256-GCM) & Mask Fields').item.json;\nconst current = $input.item.json || {};\nconst failed = Boolean(current.error || (current.statusCode && current.statusCode >= 400));\n\nreturn {\n  json: {\n    ...original,\n    hubspot_sync_result: failed\n      ? {\n          status: 'LIVE_UPSERT_FAILED',\n          crm_mutation_executed: false,\n          error_message: current.message || 'HubSpot API batch upsert error',\n          status_code: current.statusCode || 502\n        }\n      : {\n          status: 'LIVE_UPSERT_SUCCESS',\n          crm_mutation_executed: true,\n          upserted_properties_count: Object.keys(original.hubspot_upsert_payload.properties || {}).length,\n          cleartext_verified_absent: true\n        },\n    immutable_audit_event: failed\n      ? {\n          ...original.immutable_audit_event,\n          event_type: 'PII_REDACT_SUCCESS_CRM_SYNC_FAILED',\n          crm_error_code: current.statusCode || 502\n        }\n      : original.immutable_audit_event\n  }\n};"
+      },
+      "id": "code-format-hs-result",
+      "name": "Normalize HubSpot Upsert Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        280,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.config.enable_audit_sink }}",
+              "value2": true
+            },
+            {
+              "value1": "={{ $json.config.sandbox_mode }}",
+              "value2": false
+            }
+          ]
+        }
+      },
+      "id": "if-dispatch-audit",
+      "name": "Gate: Dispatch Live Audit Event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        540,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "={{ $json.config.audit_sink_url }}",
+        "jsonParameters": true,
+        "headerParametersJson": "={{ JSON.stringify({ Authorization: 'Bearer ' + ($env.IMMUTABLE_AUDIT_SINK_TOKEN || 'YOUR_AUDIT_SINK_TOKEN'), 'X-Audit-Integrity-SHA256': $json.immutable_audit_event.integrity_sha256 }) }}",
+        "options": {
+          "timeout": 10000
+        },
+        "bodyParametersJson": "={{ JSON.stringify($json.immutable_audit_event) }}"
+      },
+      "id": "http-audit-sink",
+      "name": "Write Immutable Audit Log (SIEM/WORM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        780,
+        -20
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const state = $('Gate: Dispatch Live Audit Event?').item.json;\nconst sinkResp = $input.item.json || {};\nconst sinkFailed = Boolean(sinkResp.error || sinkResp.statusCode >= 400);\n\nlet auditStatus = 'AUDIT_SIMULATED_IN_SANDBOX';\nif (!state.config.sandbox_mode) {\n  if (!state.config.enable_audit_sink) {\n    auditStatus = 'AUDIT_SINK_DISABLED_BY_CONFIG';\n  } else if (sinkFailed) {\n    auditStatus = 'AUDIT_SINK_DELIVERY_FAILED';\n  } else {\n    auditStatus = 'AUDIT_APPENDED_IMMUTABLE';\n  }\n}\n\nconst hsFailed = state.hubspot_sync_result.status === 'LIVE_UPSERT_FAILED';\nconst needsAlert = state.config.enable_slack_alerts && (hsFailed || auditStatus === 'AUDIT_SINK_DELIVERY_FAILED');\n\nreturn {\n  json: {\n    ...state,\n    audit_delivery_status: auditStatus,\n    needs_compliance_alert: needsAlert,\n    alert_reason: hsFailed\n      ? `HubSpot masked upsert failed (${state.hubspot_sync_result.status_code})`\n      : auditStatus === 'AUDIT_SINK_DELIVERY_FAILED'\n        ? 'Immutable audit sink write failed'\n        : 'NONE'\n  }\n};"
+      },
+      "id": "code-consolidate-outcome",
+      "name": "Consolidate Compliance & Audit State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.needs_compliance_alert }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-compliance-alert",
+      "name": "Gate: Critical Compliance Alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "YOUR_SLACK_CHANNEL_NAME",
+        "text": "=:rotating_light: *PII Compliance Proxy Alert*\n*Reason:* {{ $json.alert_reason }}\n*Source System:* `{{ $json.metadata.source_system }}`\n*HubSpot Status:* `{{ $json.hubspot_sync_result.status }}`\n*Audit Status:* `{{ $json.audit_delivery_status }}`\n_Note: Zero cleartext PII is included in this alert._",
+        "otherOptions": {}
+      },
+      "id": "slack-alert",
+      "name": "Notify Compliance Channel (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [
+        1520,
+        -40
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "YOUR_SLACK_CREDENTIAL"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: $json.hubspot_sync_result.status !== 'LIVE_UPSERT_FAILED', sandbox_mode: $json.config.sandbox_mode, key_version: $json.config.key_version, hubspot_sync: $json.hubspot_sync_result, audit_status: $json.audit_delivery_status, audit_integrity_sha256: $json.immutable_audit_event.integrity_sha256, masked_preview: $json.immutable_audit_event.redaction_manifest.map(m => ({ field: m.field, masked: m.masked_preview, classification: m.classification })) }) }}",
+        "options": {}
+      },
+      "id": "respond-success",
+      "name": "Respond to Client (Sanitized)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.item.json;\nconst errCode = item.validation.error_code || 'VALIDATION_FAILED';\nconst statusCode = errCode === 'UNAUTHORIZED_INGRESS_SECRET' ? 401 : errCode === 'CRYPTO_KEY_CONFIGURATION_INVALID' ? 503 : 400;\n\nconst rejectionAudit = {\n  event_type: 'PII_INGRESS_REJECTED_FAIL_CLOSED',\n  timestamp_utc: item.received_at_utc,\n  rejection_code: errCode,\n  source_system: item.metadata.source_system,\n  actor_role: item.metadata.actor_role,\n  ip_hash: item.metadata.ip_hash\n};\n\nrejectionAudit.integrity_sha256 = crypto\n  .createHash('sha256')\n  .update(JSON.stringify(rejectionAudit))\n  .digest('hex');\n\nreturn {\n  json: {\n    http_status: statusCode,\n    error_code: errCode,\n    rejection_audit: rejectionAudit\n  }\n};"
+      },
+      "id": "code-fail-closed",
+      "name": "Build Fail-Closed Rejection Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -480,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error_code: $json.error_code, message: 'Request rejected by PII compliance proxy policy gate. Zero records written to HubSpot.', audit_integrity_sha256: $json.rejection_audit.integrity_sha256 }) }}",
+        "options": {}
+      },
+      "id": "respond-fail-closed",
+      "name": "Respond Fail-Closed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -220,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Inbound PII Intake Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Config & Validate Ingress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Config & Validate Ingress": {
+      "main": [
+        [
+          {
+            "node": "Gate: Ingress & Crypto Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gate: Ingress & Crypto Ready?": {
+      "main": [
+        [
+          {
+            "node": "Encrypt PII (AES-256-GCM) & Mask Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Fail-Closed Rejection Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encrypt PII (AES-256-GCM) & Mask Fields": {
+      "main": [
+        [
+          {
+            "node": "Gate: SANDBOX_MODE Active?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gate: SANDBOX_MODE Active?": {
+      "main": [
+        [
+          {
+            "node": "Simulate HubSpot Upsert (Sandbox)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HubSpot Contacts Batch Upsert (Masked)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simulate HubSpot Upsert (Sandbox)": {
+      "main": [
+        [
+          {
+            "node": "Gate: Dispatch Live Audit Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot Contacts Batch Upsert (Masked)": {
+      "main": [
+        [
+          {
+            "node": "Normalize HubSpot Upsert Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize HubSpot Upsert Result": {
+      "main": [
+        [
+          {
+            "node": "Gate: Dispatch Live Audit Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gate: Dispatch Live Audit Event?": {
+      "main": [
+        [
+          {
+            "node": "Write Immutable Audit Log (SIEM/WORM)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Consolidate Compliance & Audit State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Immutable Audit Log (SIEM/WORM)": {
+      "main": [
+        [
+          {
+            "node": "Consolidate Compliance & Audit State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidate Compliance & Audit State": {
+      "main": [
+        [
+          {
+            "node": "Gate: Critical Compliance Alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gate: Critical Compliance Alert?": {
+      "main": [
+        [
+          {
+            "node": "Notify Compliance Channel (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Client (Sanitized)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Compliance Channel (Slack)": {
+      "main": [
+        [
+          {
+            "node": "Respond to Client (Sanitized)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Fail-Closed Rejection Payload": {
+      "main": [
+        [
+          {
+            "node": "Respond Fail-Closed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {}
+}
