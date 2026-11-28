@@ -54,6 +54,8 @@ Standard CRM intake integrations pipe raw web form and API submissions directly 
 
 ## Architecture & Node Breakdown
 
+![Workflow Overview](assets/workflow-overview.png)
+
 ### Visual Flow Diagram (Mermaid)
 
 ```mermaid
